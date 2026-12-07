@@ -1,17 +1,30 @@
-
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 
 class ResidualVectorQuantizer(nn.Module):
-    """Residual vector quantizer with straight-through gradients."""
+    """Residual vector quantizer with EMA codebooks, dead-code reset and a
+    single straight-through gradient."""
 
-    def __init__(self, dim, stages=2, codebook_size=128):
+    def __init__(
+        self,
+        dim,
+        stages=2,
+        codebook_size=128,
+        decay=0.99,
+        eps=1e-5,
+        dead_threshold=1.0,
+        reset_every=50
+    ):
         super().__init__()
 
         self.stages = stages
         self.codebook_size = codebook_size
+        self.decay = decay
+        self.eps = eps
+        self.dead_threshold = dead_threshold
+        self.reset_every = reset_every
 
         self.codebooks = nn.ModuleList([
             nn.Embedding(codebook_size, dim)
@@ -24,6 +37,18 @@ class ResidualVectorQuantizer(nn.Module):
                 -1.0 / codebook_size,
                 1.0 / codebook_size
             )
+            # Codebooks are updated by EMA, not by gradient descent.
+            emb.weight.requires_grad_(False)
+
+        self.register_buffer(
+            "cluster_size",
+            torch.ones(stages, codebook_size)
+        )
+        self.register_buffer(
+            "embed_avg",
+            torch.stack([e.weight.data.clone() for e in self.codebooks])
+        )
+        self.register_buffer("step", torch.zeros((), dtype=torch.long))
 
     @staticmethod
     def _nearest_indices(vectors, centers):
@@ -38,9 +63,7 @@ class ResidualVectorQuantizer(nn.Module):
     @staticmethod
     @torch.no_grad()
     def _kmeans(data, num_clusters, iterations=25):
-        """
-        Run Lloyd's k-means algorithm on latent vectors.
-        """
+        """Run Lloyd's k-means algorithm on latent vectors."""
 
         num_vectors = data.shape[0]
 
@@ -50,7 +73,6 @@ class ResidualVectorQuantizer(nn.Module):
                 f"but received {num_vectors}."
             )
 
-        # Initialize centers from distinct data vectors.
         selected = torch.randperm(
             num_vectors,
             device=data.device
@@ -80,7 +102,6 @@ class ResidualVectorQuantizer(nn.Module):
                 / counts[nonempty].unsqueeze(1)
             )
 
-            # Replace empty clusters with random data vectors.
             empty = ~nonempty
 
             if empty.any():
@@ -106,11 +127,10 @@ class ResidualVectorQuantizer(nn.Module):
         """
         Initialize codebooks using real encoder latent vectors.
 
-        latent_batches:
-            Iterable of encoder outputs with shape [B, D, T].
-
-        Each codebook is initialized from the residual left by
-        the previous codebook.
+        latent_batches: iterable of encoder outputs with shape [B, D, T].
+        Each codebook is initialized from the residual left by the
+        previous codebook. The EMA state is reset to match the result,
+        so the first EMA update does not overwrite the k-means centers.
         """
 
         vectors = []
@@ -121,12 +141,9 @@ class ResidualVectorQuantizer(nn.Module):
                     "Expected encoder outputs with shape [B, D, T]."
                 )
 
-            flattened = z.transpose(1, 2).reshape(
-                -1,
-                z.shape[1]
+            vectors.append(
+                z.transpose(1, 2).reshape(-1, z.shape[1])
             )
-
-            vectors.append(flattened)
 
         if not vectors:
             raise ValueError("No latent vectors were provided.")
@@ -134,15 +151,11 @@ class ResidualVectorQuantizer(nn.Module):
         device = self.codebooks[0].weight.device
         dtype = self.codebooks[0].weight.dtype
 
-        data = torch.cat(vectors, dim=0).to(
-            device=device,
-            dtype=dtype
-        )
+        data = torch.cat(vectors, dim=0).to(device=device, dtype=dtype)
 
         if not torch.isfinite(data).all():
             raise ValueError("Latent vectors contain NaN or infinity.")
 
-        # Limit the number of vectors used for initialization.
         if data.shape[0] > max_samples:
             selected = torch.randperm(
                 data.shape[0],
@@ -169,63 +182,111 @@ class ResidualVectorQuantizer(nn.Module):
 
             embedding.weight.copy_(centers)
 
-            # Quantize the residual using the newly initialized centers.
+            # Reset EMA state so it starts from the k-means result.
+            self.embed_avg[stage].copy_(centers)
+            self.cluster_size[stage].fill_(1.0)
+
             indices = self._nearest_indices(residual, centers)
-
             quantized = centers[indices]
-
-            # The next codebook learns what this one could not represent.
             residual = residual - quantized
+
+            used = torch.bincount(
+                indices,
+                minlength=self.codebook_size
+            ).gt(0).sum().item()
 
             print(
                 f"Initialized codebook {stage + 1}/{self.stages} "
+                f"| used entries: {used}/{self.codebook_size} "
                 f"| residual RMS: "
                 f"{residual.square().mean().sqrt().item():.6f}"
             )
 
+    @torch.no_grad()
+    def _ema_update(self, stage, flat, indices, allow_reset):
+        K = self.codebook_size
+
+        counts = torch.bincount(indices, minlength=K).to(flat.dtype)
+
+        sums = torch.zeros(
+            K,
+            flat.shape[1],
+            device=flat.device,
+            dtype=flat.dtype
+        )
+        sums.index_add_(0, indices, flat)
+
+        cs = self.cluster_size[stage]
+        ea = self.embed_avg[stage]
+
+        cs.mul_(self.decay).add_(counts, alpha=1 - self.decay)
+        ea.mul_(self.decay).add_(sums, alpha=1 - self.decay)
+
+        n = cs.sum()
+        smoothed = (cs + self.eps) / (n + K * self.eps) * n
+
+        weight = self.codebooks[stage].weight
+        weight.copy_(ea / smoothed.unsqueeze(1))
+
+        if allow_reset:
+            dead = cs < self.dead_threshold
+
+            if dead.any():
+                pick = torch.randint(
+                    flat.shape[0],
+                    (int(dead.sum().item()),),
+                    device=flat.device
+                )
+
+                weight[dead] = flat[pick]
+                ea[dead] = flat[pick]
+                cs[dead] = 1.0
+
     def forward(self, z):
-        residual = z.transpose(1, 2)
+        z_t = z.transpose(1, 2)  # [B, T, D]
 
-        q_sum = torch.zeros_like(residual)
+        residual = z_t
+        q_sum = torch.zeros_like(z_t)
         indices_all = []
-
-        cb_loss = z.new_tensor(0.0)
         commitment = z.new_tensor(0.0)
 
-        for emb in self.codebooks:
+        allow_reset = (
+            self.training
+            and int(self.step.item()) % self.reset_every == 0
+        )
+
+        for stage, emb in enumerate(self.codebooks):
             flat = residual.reshape(-1, residual.shape[-1])
-            w = emb.weight
 
-            indices = self._nearest_indices(flat, w)
+            indices = self._nearest_indices(flat.detach(), emb.weight)
 
-            q = emb(indices).view_as(residual)
+            if self.training:
+                self._ema_update(stage, flat.detach(), indices, allow_reset)
 
-            cb_loss = cb_loss + F.mse_loss(
-                q,
-                residual.detach()
-            )
+            q = emb(indices).view_as(residual).detach()
 
-            commitment = commitment + F.mse_loss(
-                residual,
-                q.detach()
-            )
+            commitment = commitment + F.mse_loss(residual, q)
 
-            q_st = residual + (q - residual).detach()
+            q_sum = q_sum + q
+            residual = residual - q
 
-            q_sum = q_sum + q_st
             indices_all.append(
-                indices.view(
-                    residual.shape[0],
-                    residual.shape[1]
-                )
+                indices.view(z_t.shape[0], z_t.shape[1])
             )
 
-            residual = residual - q.detach()
+        if self.training:
+            self.step += 1
+
+        # One straight-through estimator for the whole sum.
+        q_st = z_t + (q_sum - z_t).detach()
+
+        # No codebook loss: codebooks are updated by EMA.
+        codebook_loss = z.new_tensor(0.0)
 
         return (
-            q_sum.transpose(1, 2),
+            q_st.transpose(1, 2),
             torch.stack(indices_all, dim=1),
-            cb_loss / self.stages,
+            codebook_loss,
             commitment / self.stages
         )
 
@@ -267,7 +328,13 @@ class Encoder(nn.Module):
         self.net = nn.Sequential(*layers)
 
     def forward(self, x):
-        return self.net(x)
+        h = self.net(x)  # [B, D, T]
+
+        # Per-frame normalization (no learnable scale) keeps the latent
+        # RMS near 1 so it cannot drift away from the codebooks.
+        h = F.layer_norm(h.transpose(1, 2), (h.shape[1],))
+
+        return h.transpose(1, 2)
 
 
 class Decoder(nn.Module):
@@ -326,10 +393,17 @@ class NeuralAudioCodec(nn.Module):
 
         self.decoder = Decoder(channels, latent_dim)
 
-    def forward(self, audio):
+    def forward(self, audio, quantize=True):
         z = self.encoder(audio)
 
-        q, indices, cb, commitment = self.quantizer(z)
+        if quantize:
+            q, indices, cb, commitment = self.quantizer(z)
+        else:
+            # Warmup / bypass mode: decoder sees the raw encoder latent.
+            q = z
+            indices = None
+            cb = z.new_tensor(0.0)
+            commitment = z.new_tensor(0.0)
 
         rec = self.decoder(q)[..., :audio.shape[-1]]
 
