@@ -24,7 +24,6 @@ from audiocodec.models.neural.model import NeuralAudioCodec
 
 SUPPORTED = {".wav", ".flac", ".ogg"}
 
-
 def read_mono(path, sr):
     x, source_sr = sf.read(str(path), dtype="float32", always_2d=True)
     x = x.mean(axis=1)
@@ -38,7 +37,6 @@ def write_wav(path, x, sr):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(path), np.asarray(x, dtype=np.float32), sr)
 
-
 def metrics(reference, reconstruction, sr):
     n = min(len(reference), len(reconstruction))
     reference, reconstruction = reference[:n], reconstruction[:n]
@@ -50,7 +48,6 @@ def metrics(reference, reconstruction, sr):
     mag_a, mag_b = np.abs(a), np.abs(b)
     lsd = float(np.mean(np.sqrt(np.mean((20 * np.log10(mag_a + 1e-7) - 20 * np.log10(mag_b + 1e-7)) ** 2, axis=0))))
     return {"snr_db": snr, "mse": mse, "log_spectral_distance_db": lsd}
-
 
 def run_mp3(input_path, output_wav, bitrate, sr):
     ffmpeg = shutil.which("ffmpeg")
@@ -71,7 +68,6 @@ def run_mp3(input_path, output_wav, bitrate, sr):
         actual_kbps = size * 8 / max(duration, 1e-9) / 1000
         return encode_s, decode_s, size, actual_kbps
 
-
 def load_neural(checkpoint, device):
     state = torch.load(checkpoint, map_location=device, weights_only=False)
     c = state["config"]
@@ -79,7 +75,6 @@ def load_neural(checkpoint, device):
     model.load_state_dict(state["model_state_dict"])
     model.eval()
     return model, c
-
 
 def run_neural(input_path, output_wav, model, config, device):
     sr = config["sample_rate"]
@@ -102,7 +97,6 @@ def run_neural(input_path, output_wav, model, config, device):
     bits_per_latent_frame = config["num_quantizers"] * math.ceil(math.log2(config["codebook_size"]))
     estimate_kbps = bits_per_latent_frame * total_codes / (len(x) / sr) / 1000
     return elapsed, 0.0, estimate_kbps
-
 
 def run_encodec(input_path, output_wav, bandwidth, target_sr, device):
     try:
@@ -130,7 +124,6 @@ def run_encodec(input_path, output_wav, bandwidth, target_sr, device):
     write_wav(output_wav, y, target_sr)
     # EnCodec's configured target bandwidth is its nominal rate; container overhead not represented here.
     return enc_s, dec_s, bandwidth
-
 
 def main():
     p = argparse.ArgumentParser(description="Compare audio codecs on a shared folder of audio clips.")

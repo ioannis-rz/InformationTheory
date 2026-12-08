@@ -1,8 +1,6 @@
 """The .ncodec bitstream: a small header followed by 7-bit packed indices.
 
-This is the single place that knows the format. The layout is identical to
-the one scripts/encode.py and scripts/decode.py use, so existing files stay
-readable.
+This is the single place that knows the format.
 
 Header (little endian, struct "<4sBIIHHI"):
     magic "NCOD", version, sample rate, original sample count,

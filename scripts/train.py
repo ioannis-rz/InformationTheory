@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
  
 from audiocodec.training.data import WavFolderDataset
-from audiocodec.models.neural import NeuralAudioCodec
+from audiocodec.models.neural.model import NeuralAudioCodec
 from audiocodec.training.losses import codec_loss
  
  
