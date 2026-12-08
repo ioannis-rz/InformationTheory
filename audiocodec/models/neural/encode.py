@@ -1,14 +1,17 @@
 
 import argparse
 import struct
+import sys
 from pathlib import Path
 
 import torch
 import numpy as np
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from codec.model import NeuralAudioCodec
 from codec.audio_data import load_audio
-
 
 HEADER_FORMAT = "<4sBIIHHI"
 MAGIC = b"NCOD"
