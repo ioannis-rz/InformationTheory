@@ -11,9 +11,9 @@ from torch.utils.data import DataLoader
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
  
-from codec.audio_data import WavFolderDataset
-from codec.model import NeuralAudioCodec
-from codec.losses import codec_loss
+from audiocodec.training.data import WavFolderDataset
+from audiocodec.models.neural import NeuralAudioCodec
+from audiocodec.training.losses import codec_loss
  
  
 def find_audio_files(folder):

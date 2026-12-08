@@ -19,8 +19,8 @@ import soundfile as sf
 from scipy.signal import resample_poly, stft
 import torch
 
-from codec.audio_data import load_audio
-from codec.model import NeuralAudioCodec
+from audiocodec.audio_io import load_audio
+from audiocodec.models.neural import NeuralAudioCodec
 
 SUPPORTED = {".wav", ".flac", ".ogg"}
 

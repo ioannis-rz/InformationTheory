@@ -1,7 +1,7 @@
 import argparse
 import torch, numpy as np
-from codec.model import NeuralAudioCodec
-from codec.audio_data import load_audio
+from audiocodec.models.neural.model import NeuralAudioCodec
+from audiocodec.audio_io import load_audio
 
 
 def main():

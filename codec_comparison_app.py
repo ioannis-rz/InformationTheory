@@ -211,7 +211,7 @@ def get_own_model(checkpoint_path, mtime):
     newly trained checkpoint is picked up automatically."""
 
     import torch
-    from codec.model import NeuralAudioCodec
+    from audiocodec.models.neural.model import NeuralAudioCodec
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

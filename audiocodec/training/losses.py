@@ -1,7 +1,5 @@
-
 import torch
 import torch.nn.functional as F
-
 
 def multi_resolution_stft_loss(
     pred,
@@ -26,7 +24,7 @@ def multi_resolution_stft_loss(
             window=window,
             return_complex=True
         )
-
+ 
         t = torch.stft(
             target.squeeze(1),
             n_fft=n_fft,
@@ -35,28 +33,27 @@ def multi_resolution_stft_loss(
             window=window,
             return_complex=True
         )
-
+ 
         pm, tm = p.abs(), t.abs()
-
+ 
         sc = torch.linalg.vector_norm(tm - pm) / (
             torch.linalg.vector_norm(tm) + 1e-8
         )
-
+ 
         logmag = F.l1_loss(
             torch.log(pm + 1e-7),
             torch.log(tm + 1e-7)
         )
-
+ 
         spectral_convergence = spectral_convergence + sc
         log_magnitude = log_magnitude + logmag
-
+ 
     spectral_convergence = spectral_convergence / len(resolutions)
     log_magnitude = log_magnitude / len(resolutions)
-
+ 
     total = spectral_convergence + log_magnitude
-
+ 
     return total, spectral_convergence, log_magnitude
-
 
 def codec_loss(
     pred,
@@ -68,16 +65,16 @@ def codec_loss(
     commitment_weight=0.25
 ):
     wave = F.l1_loss(pred, target)
-
+ 
     spectral, sc, logmag = multi_resolution_stft_loss(pred, target)
-
+ 
     total = (
         waveform_weight * wave
         + stft_weight * spectral
         + codebook_loss
         + commitment_weight * commitment_loss
     )
-
+ 
     return total, {
         "waveform": wave.detach(),
         "spectral_convergence": sc.detach(),

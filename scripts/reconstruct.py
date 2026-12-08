@@ -2,8 +2,9 @@ import argparse
 from pathlib import Path
 import torch
 import soundfile as sf
-from codec.model import NeuralAudioCodec
-from codec.audio_data import load_audio
+
+from audiocodec.models.neural.model import NeuralAudioCodec
+from audiocodec.audio_io import load_audio
 
 
 def main():
