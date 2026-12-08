@@ -25,7 +25,7 @@ class ResidualBlock(nn.Module):
     def forward(self, x):
         residual = self.activation(self.conv1(x))
         residual = self.conv2(residual)
-        return self.activation(x + residual)
+        return x + residual
 
 class Encoder(nn.Module):
     def __init__(self, channels=(64, 128, 256, 256), latent_dim=256):
