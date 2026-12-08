@@ -60,7 +60,7 @@ class Encoder(nn.Module):
  
     def forward(self, x):
         h = self.net(x)  # [B, D, T]
-        return h
+        # return h
         # Per-frame normalization (no learnable scale) keeps the latent
         # RMS near 1 so it cannot drift away from the codebooks.
         

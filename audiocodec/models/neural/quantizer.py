@@ -57,7 +57,6 @@ class ResidualVectorQuantizer(nn.Module):
             - 2 * vectors @ centers.t()
             + centers.pow(2).sum(dim=1)
         )
-
         return distances.argmin(dim=1)
 
     @staticmethod
@@ -95,25 +94,24 @@ class ResidualVectorQuantizer(nn.Module):
             )
 
             nonempty = counts > 0
+            safe_counts = counts.clamp_min(1).to(data.dtype)
 
-            new_centers = centers.clone()
-            new_centers[nonempty] = (
-                sums[nonempty]
-                / counts[nonempty].unsqueeze(1)
+            means = sums / safe_counts.unsqueeze(1)
+
+            # Give empty clusters random data vectors without converting the
+            # number of empty clusters to a Python integer (which syncs CUDA).
+            replacement_indices = torch.randint(
+                num_vectors,
+                (num_clusters,),
+                device=data.device
             )
+            replacements = data[replacement_indices]
 
-            empty = ~nonempty
-
-            if empty.any():
-                replacement_indices = torch.randint(
-                    num_vectors,
-                    (int(empty.sum().item()),),
-                    device=data.device
-                )
-
-                new_centers[empty] = data[replacement_indices]
-
-            centers = new_centers
+            centers = torch.where(
+                nonempty.unsqueeze(1),
+                means,
+                replacements
+            )
 
         return centers
 
@@ -161,7 +159,6 @@ class ResidualVectorQuantizer(nn.Module):
                 data.shape[0],
                 device=device
             )[:max_samples]
-
             data = data[selected]
 
         if data.shape[0] < self.codebook_size:
@@ -190,20 +187,23 @@ class ResidualVectorQuantizer(nn.Module):
             quantized = centers[indices]
             residual = residual - quantized
 
+            # These scalar reads happen only during one-time initialization,
+            # not in the per-batch training path.
             used = torch.bincount(
                 indices,
                 minlength=self.codebook_size
             ).gt(0).sum().item()
 
+            residual_rms = residual.square().mean().sqrt().item()
+
             print(
                 f"Initialized codebook {stage + 1}/{self.stages} "
                 f"| used entries: {used}/{self.codebook_size} "
-                f"| residual RMS: "
-                f"{residual.square().mean().sqrt().item():.6f}"
+                f"| residual RMS: {residual_rms:.6f}"
             )
 
     @torch.no_grad()
-    def _ema_update(self, stage, flat, indices, allow_reset):
+    def _ema_update(self, stage, flat, indices, reset_due):
         K = self.codebook_size
 
         counts = torch.bincount(indices, minlength=K).to(flat.dtype)
@@ -228,19 +228,23 @@ class ResidualVectorQuantizer(nn.Module):
         weight = self.codebooks[stage].weight
         weight.copy_(ea / smoothed.unsqueeze(1))
 
-        if allow_reset:
-            dead = cs < self.dead_threshold
+        # Keep reset scheduling and dead-code selection on the GPU.
+        # reset_due is a scalar bool tensor derived from the step buffer.
+        dead = (cs < self.dead_threshold) & reset_due
 
-            if dead.any():
-                pick = torch.randint(
-                    flat.shape[0],
-                    (int(dead.sum().item()),),
-                    device=flat.device
-                )
+        # Generate K candidates and select only where the mask is true.
+        # This avoids dead.any(), dead.sum().item(), and their CUDA syncs.
+        pick = torch.randint(
+            flat.shape[0],
+            (K,),
+            device=flat.device
+        )
+        replacements = flat[pick]
+        reset_mask = dead.unsqueeze(1)
 
-                weight[dead] = flat[pick]
-                ea[dead] = flat[pick]
-                cs[dead] = 1.0
+        weight.copy_(torch.where(reset_mask, replacements, weight))
+        ea.copy_(torch.where(reset_mask, replacements, ea))
+        cs.copy_(torch.where(dead, torch.ones_like(cs), cs))
 
     def forward(self, z):
         z_t = z.transpose(1, 2)  # [B, T, D]
@@ -253,9 +257,12 @@ class ResidualVectorQuantizer(nn.Module):
         # Store assignments and residuals for EMA updates after quantization.
         ema_data = []
 
-        allow_reset = (
-            self.training
-            and int(self.step.item()) % self.reset_every == 0
+        # Keep reset scheduling as a device-side scalar tensor. Calling
+        # self.step.item() here would synchronize the GPU on every forward.
+        reset_due = (
+            self.step.remainder(self.reset_every).eq(0)
+            if self.training
+            else None
         )
 
         for stage, emb in enumerate(self.codebooks):
@@ -283,9 +290,9 @@ class ResidualVectorQuantizer(nn.Module):
         # Update EMA only after all stages have finished quantizing.
         if self.training:
             for stage, (flat, indices) in enumerate(ema_data):
-                self._ema_update(stage, flat, indices, allow_reset)
+                self._ema_update(stage, flat, indices, reset_due)
 
-            self.step += 1
+            self.step.add_(1)
 
         # One straight-through estimator for the whole sum.
         q_st = z_t + (q_sum - z_t).detach()
