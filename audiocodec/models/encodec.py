@@ -3,7 +3,7 @@ from math import gcd
 import numpy as np
 from scipy.signal import resample_poly
 
-from audiocodec.base import Codec, EncodedAudio, check_audio
+from audiocodec.Base import Codec, EncodedAudio, check_audio
 
 SUPPORTED_BANDWIDTHS = (1.5, 3.0, 6.0, 12.0, 24.0)
 

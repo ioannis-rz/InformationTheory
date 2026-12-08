@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from audiocodec.base import Codec, EncodedAudio, check_audio
+from audiocodec.Base import Codec, EncodedAudio, check_audio
 
 # Sample rates the MP3 format supports.
 MP3_SAMPLE_RATES = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000}
@@ -87,7 +87,7 @@ class Mp3Codec(Codec):
 
             sf.write(str(wav), audio, sample_rate, subtype="FLOAT")
 
-            self._run(["-i", str(wav), "-ac", "1", "-ar", str(sample_rate),
+            self._run(["-i", str(wav), "-vn", "-ac", "1", "-ar", str(sample_rate),
                        "-b:a", self.bitrate, str(mp3)])
 
             payload = mp3.read_bytes()

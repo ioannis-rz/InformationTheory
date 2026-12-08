@@ -52,7 +52,7 @@ class NeuralCodec(Codec):
 
     family = "Neural (yours)"
 
-    # (checkpoint path, modification time, device) -> (model, config)
+    # (checkpoint path, modification time in ns, size, device) -> model/config
     _cache = {}
 
     def __init__(self, checkpoint, name="Your Neural Codec",
@@ -70,8 +70,9 @@ class NeuralCodec(Codec):
             self._device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
 
-        key = (str(self.checkpoint.resolve()),
-               self.checkpoint.stat().st_mtime, str(device))
+        stat = self.checkpoint.stat()
+        key = (str(self.checkpoint.resolve()), stat.st_mtime_ns,
+               stat.st_size, str(device))
 
         if key not in NeuralCodec._cache:
             NeuralCodec._cache[key] = load_neural_model(self.checkpoint, device)
