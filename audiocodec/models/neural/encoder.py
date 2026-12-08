@@ -1,7 +1,6 @@
 from torch import nn
 import torch.nn.functional as F
- 
- 
+
 class Encoder(nn.Module):
     def __init__(self, channels=(64, 128, 256, 256), latent_dim=256):
         super().__init__()
@@ -31,10 +30,10 @@ class Encoder(nn.Module):
  
     def forward(self, x):
         h = self.net(x)  # [B, D, T]
- 
+        return h
         # Per-frame normalization (no learnable scale) keeps the latent
         # RMS near 1 so it cannot drift away from the codebooks.
-        h = F.layer_norm(h.transpose(1, 2), (h.shape[1],))
+        # h = F.layer_norm(h.transpose(1, 2), (h.shape[1],))
  
-        return h.transpose(1, 2)
+        # return h.transpose(1, 2)
  

@@ -10,7 +10,7 @@ a mean/median summary table. Decoded WAVs are written to --output-dir/audio
 only with --save-audio.
 
 Example:
-    python scripts/evaluate_unquantized.py --save-audio
+    python scripts/test_unquantized.py --save-audio
 """
 import argparse
 import sys

@@ -83,7 +83,10 @@ def main():
         codebook_size=config["codebook_size"]
     ).to(device)
 
-    model.load_state_dict(checkpoint["model_state_dict"])
+    model.load_state_dict(
+        checkpoint["model_state_dict"],
+        strict=False
+    )    
     model.eval()
 
     all_paths = find_audio_files(dataset_root)

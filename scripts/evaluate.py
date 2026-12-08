@@ -75,7 +75,7 @@ def main():
                         choices=["neural", "mp3", "encodec"],
                         default=["neural", "mp3", "encodec"])
     parser.add_argument("--mp3-bitrates", nargs="+", type=int,
-                        default=[32, 64, 128])
+                        default=[16, 32])
     parser.add_argument("--encodec-bandwidths", nargs="+", type=float,
                         default=[1.5, 3.0, 6.0])
     parser.add_argument("--sample-rate", type=int, default=16000,
