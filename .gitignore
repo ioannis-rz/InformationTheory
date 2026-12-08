@@ -1,5 +1,6 @@
 data/training/
 results/
+diagnostics/
 __pycache__/
 output/
 checkpoints - Copy/
