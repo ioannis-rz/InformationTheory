@@ -250,6 +250,9 @@ class ResidualVectorQuantizer(nn.Module):
         indices_all = []
         commitment = z.new_tensor(0.0)
 
+        # Store assignments and residuals for EMA updates after quantization.
+        ema_data = []
+
         allow_reset = (
             self.training
             and int(self.step.item()) % self.reset_every == 0
@@ -258,13 +261,13 @@ class ResidualVectorQuantizer(nn.Module):
         for stage, emb in enumerate(self.codebooks):
             flat = residual.reshape(-1, residual.shape[-1])
 
+            # Assign using the current codebook.
             indices = self._nearest_indices(flat.detach(), emb.weight)
 
-            if self.training:
-                self._ema_update(stage, flat.detach(), indices, allow_reset)
-
+            # Quantize using the same codebook state used for assignment.
             q = emb(indices).view_as(residual).detach()
 
+            # Calculate commitment against these exact quantized vectors.
             commitment = commitment + F.mse_loss(residual, q)
 
             q_sum = q_sum + q
@@ -274,13 +277,20 @@ class ResidualVectorQuantizer(nn.Module):
                 indices.view(z_t.shape[0], z_t.shape[1])
             )
 
+            # Save this stage's input residual and assignments for EMA.
+            ema_data.append((flat.detach(), indices))
+
+        # Update EMA only after all stages have finished quantizing.
         if self.training:
+            for stage, (flat, indices) in enumerate(ema_data):
+                self._ema_update(stage, flat, indices, allow_reset)
+
             self.step += 1
 
         # One straight-through estimator for the whole sum.
         q_st = z_t + (q_sum - z_t).detach()
 
-        # No codebook loss: codebooks are updated by EMA.
+        # Codebooks are updated by EMA, not gradient descent.
         codebook_loss = z.new_tensor(0.0)
 
         return (
