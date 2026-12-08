@@ -117,7 +117,7 @@ def initialize_codebooks(model, train_loader, device):
 def main():
     parser = argparse.ArgumentParser()
  
-    parser.add_argument("--train-dir", default="data/LibriSpeech/dev-clean")
+    parser.add_argument("--train-dir", default="data/training")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--segment-seconds", type=float, default=None)
  
@@ -146,7 +146,20 @@ def main():
         "--overfit-clips",
         type=int,
         default=0,
-        help="If > 0, train and validate on only this many clips."
+        help="If > 0, train and validate on only this many sorted clips."
+    )
+
+    parser.add_argument(
+        "--clip-ids",
+        nargs="+",
+        default=None,
+        help="Exact audio filename stems to use, e.g. 1272-128104-0000 1272-128104-0001."
+    )
+
+    parser.add_argument(
+        "--disable-quantizer",
+        action="store_true",
+        help="Keep quantization off for the entire run; save best.pt for the unquantized model."
     )
  
     parser.add_argument("--progress-every", type=int, default=25)
@@ -183,7 +196,25 @@ def main():
             f"No WAV or FLAC files found under: {dataset_root}"
         )
  
-    if args.overfit_clips > 0:
+    if args.clip_ids:
+        wanted = set(args.clip_ids)
+        train_paths = [p for p in all_paths if p.stem in wanted]
+        missing = wanted - {p.stem for p in train_paths}
+        if missing:
+            raise FileNotFoundError(f"Requested clip IDs not found: {sorted(missing)}")
+        if len(train_paths) != len(wanted):
+            raise ValueError("Clip IDs must uniquely identify files.")
+        val_paths = train_paths
+        train_speakers = {get_speaker(p) for p in train_paths}
+        val_speakers = train_speakers
+        print(
+            f"OVERFIT TEST: using exactly {len(train_paths)} requested clips "
+            "for both training and validation.",
+            flush=True
+        )
+        for path in train_paths:
+            print(f"  {path}")
+    elif args.overfit_clips > 0:
         # Same clips for training and validation: a pure overfit test.
         train_paths = all_paths[:args.overfit_clips]
         val_paths = train_paths
@@ -271,7 +302,9 @@ def main():
         flush=True
     )
  
-    if total_steps <= args.warmup_steps:
+    if args.disable_quantizer:
+        print("UNQUANTIZED EXPERIMENT: quantizer disabled for the entire run.", flush=True)
+    elif total_steps <= args.warmup_steps:
         print(
             "WARNING: total steps <= warmup steps; the quantizer "
             "will never be enabled.",
@@ -329,12 +362,16 @@ def main():
             batch = batch.to(device, non_blocking=True)
  
             # Run k-means once, when the warmup ends.
-            if not codebooks_initialized and global_step >= args.warmup_steps:
+            if (
+                not args.disable_quantizer
+                and not codebooks_initialized
+                and global_step >= args.warmup_steps
+            ):
                 initialize_codebooks(model, train_loader, device)
                 codebooks_initialized = True
                 best_val_loss = float("inf")  # losses are not comparable
  
-            quantize = codebooks_initialized
+            quantize = codebooks_initialized and not args.disable_quantizer
  
             optimizer.zero_grad()
  
@@ -424,7 +461,7 @@ def main():
                 batch = batch.to(device, non_blocking=True)
  
                 reconstructed, indices, codebook_loss, commitment_loss = (
-                    model(batch, quantize=codebooks_initialized)
+                    model(batch, quantize=(codebooks_initialized and not args.disable_quantizer))
                 )
  
                 loss, _ = codec_loss(
@@ -501,15 +538,21 @@ def main():
         torch.save(checkpoint, checkpoint_dir / "latest.pt")
         print("Saved latest checkpoint.", flush=True)
  
-        # Only checkpoints with the quantizer on are valid codec checkpoints.
-        if codebooks_initialized and avg_val_loss < best_val_loss:
+        # In this experiment, an unquantized checkpoint is intentionally valid.
+        checkpoint_is_valid = args.disable_quantizer or codebooks_initialized
+        if checkpoint_is_valid and avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
  
             torch.save(checkpoint, checkpoint_dir / "best.pt")
             print("Saved new best checkpoint.", flush=True)
  
     print("\nTraining complete.", flush=True)
-    print(f"Best validation loss: {best_val_loss:.6f}", flush=True)
+    print(
+        f"Best validation loss: {best_val_loss:.6f}"
+        if best_val_loss < float("inf")
+        else "Best validation loss: not recorded",
+        flush=True
+    )
     print(
         f"Total training time: "
         f"{format_time(time.perf_counter() - total_start)}",
