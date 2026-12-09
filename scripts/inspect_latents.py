@@ -90,7 +90,8 @@ def main():
         latent_dim=config["latent_dim"],
         num_quantizers=config["num_quantizers"],
         codebook_size=config["codebook_size"],
-        vq_dim=checkpoint.get("config", config).get("vq_dim")
+        vq_dim=checkpoint.get("config", config).get("vq_dim"),
+        encoder_norm=checkpoint.get("config", config).get("encoder_norm", True)
     ).to(device)
 
     model.load_state_dict(

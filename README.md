@@ -85,6 +85,15 @@ CLI rejects a 16 kbps Huffman request.
 
 ## External codec comparison (MP3 + neural prototype + optional EnCodec)
 
+### Interactive Streamlit app
+
+Run the app with `streamlit run codec_comparison_app.py`. Choose **Upload file**
+to compare a WAV or FLAC clip, or **Record voice** to capture a voice clip
+through your browser's microphone and run the same codec comparison. The
+recording is evaluated at 16 kHz mono and is not saved to the project. Allow
+microphone access when prompted. Use a held-out recording for testing rather
+than audio used to train or select the codec.
+
 Put your **held-out evaluation clips** (not training audio) under `data/compare/`.
 Supported extensions: `.wav`, `.flac`, `.ogg`. The script recursively finds clips,
 converts them to mono, and uses the prototype's sample rate (16 kHz by default)

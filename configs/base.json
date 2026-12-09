@@ -11,5 +11,6 @@
   "stft_loss_weight": 1.0,
   "mel_loss_weight": 0,
   "learning_rate": 0.0002,
-  "batch_size": 32
+  "batch_size": 32,
+  "encoder_norm": true
 }

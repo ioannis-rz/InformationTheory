@@ -39,6 +39,7 @@ def load_neural_model(checkpoint, device):
         cfg["num_quantizers"],
         cfg["codebook_size"],
         vq_dim=cfg.get("vq_dim"),
+        encoder_norm=cfg.get("encoder_norm", True),
     ).to(device)
 
     model.load_state_dict(state["model_state_dict"])

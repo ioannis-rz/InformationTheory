@@ -334,7 +334,8 @@ def main():
         latent_dim=cfg["latent_dim"],
         num_quantizers=cfg["num_quantizers"],
         codebook_size=cfg["codebook_size"],
-        vq_dim=cfg.get("vq_dim")
+        vq_dim=cfg.get("vq_dim"),
+        encoder_norm=cfg.get("encoder_norm", True)
     ).to(device)
 
     optimizer = torch.optim.Adam(

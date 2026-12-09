@@ -173,6 +173,7 @@ def main():
         num_quantizers=cfg.get("num_quantizers", 2),
         codebook_size=cfg.get("codebook_size", 128),
         vq_dim=cfg.get("vq_dim"),
+        encoder_norm=cfg.get("encoder_norm", True),
     ).to(device)
 
     model.load_state_dict(checkpoint["model_state_dict"])

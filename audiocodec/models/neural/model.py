@@ -23,7 +23,8 @@ class NeuralAudioCodec(nn.Module):
         latent_dim=256,
         num_quantizers=2,
         codebook_size=128,
-        vq_dim=None
+        vq_dim=None,
+        encoder_norm=True
     ):
         super().__init__()
 
@@ -31,7 +32,8 @@ class NeuralAudioCodec(nn.Module):
         use_projection = self.vq_dim is not None
 
         self.encoder = Encoder(
-            channels, latent_dim, normalize=not use_projection
+            channels, latent_dim,
+            normalize=encoder_norm and not use_projection
         )
 
         if use_projection:

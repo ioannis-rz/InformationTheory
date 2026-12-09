@@ -184,9 +184,23 @@ def selected_codecs(run_own, checkpoint_text, run_dpcm, dpcm_bitrate,
     return specs, errors
 
 
-uploaded = st.file_uploader(
-    "Upload an audio file (WAV or FLAC)", type=["wav", "flac"]
+audio_source = st.radio(
+    "Audio input", ["Upload file", "Record voice"], horizontal=True
 )
+if audio_source == "Upload file":
+    audio_input = st.file_uploader(
+        "Upload an audio file (WAV or FLAC)", type=["wav", "flac"]
+    )
+    audio_suffix = (
+        Path(audio_input.name).suffix.lower() if audio_input else ".wav"
+    )
+    input_description = "uploaded audio"
+else:
+    audio_input = st.audio_input(
+        "Record a voice clip", sample_rate=EVAL_SR
+    )
+    audio_suffix = ".wav"
+    input_description = "recorded audio"
 
 with st.sidebar:
     st.header("Settings")
@@ -256,11 +270,17 @@ if neural_spec:
 if not specs:
     st.info("Select at least one codec to compare.")
 
-if not uploaded:
-    st.info("Upload a WAV or FLAC file to generate the comparison.")
+if not audio_input:
+    if audio_source == "Record voice":
+        st.info(
+            "Record a voice clip to generate the comparison. "
+            "Allow microphone access if your browser asks."
+        )
+    else:
+        st.info("Upload a WAV or FLAC file to generate the comparison.")
 else:
-    uploaded_bytes = uploaded.getvalue()
-    audio_key = hashlib.sha256(uploaded_bytes).hexdigest()
+    audio_bytes = audio_input.getvalue()
+    audio_key = hashlib.sha256(audio_bytes).hexdigest()
     if st.session_state.get("comparison_audio_key") != audio_key:
         st.session_state["comparison_audio_key"] = audio_key
         st.session_state["comparison_results"] = {}
@@ -282,13 +302,12 @@ else:
             original = st.session_state.get("comparison_original")
             if original is None:
                 try:
-                    suffix = Path(uploaded.name).suffix.lower()
                     with tempfile.TemporaryDirectory() as temp_dir:
-                        input_path = Path(temp_dir) / f"input{suffix}"
-                        input_path.write_bytes(uploaded_bytes)
+                        input_path = Path(temp_dir) / f"input{audio_suffix}"
+                        input_path.write_bytes(audio_bytes)
                         original = load_audio(input_path, EVAL_SR).numpy()
                 except (OSError, RuntimeError, ValueError) as exc:
-                    st.error(f"Could not read the uploaded audio: {exc}")
+                    st.error(f"Could not read the {input_description}: {exc}")
                     st.stop()
                 st.session_state["comparison_original"] = original
 
