@@ -1,4 +1,4 @@
-"""Evaluate MP3, EnCodec and the neural codec on a folder of clips.
+"""Evaluate DPCM, MP3, EnCodec and the neural codec on a folder of clips.
 
 Uses the same Codec classes and evaluate_codec() as the Streamlit app, so
 rates, delay alignment and metrics match it exactly.
@@ -27,6 +27,7 @@ from audiocodec.evaluation.batch import (
     summarize,
 )
 from audiocodec.evaluation.runner import evaluate_codec
+from audiocodec.models.dpcm import DpcmCodec
 from audiocodec.models.encodec import EncodecCodec
 from audiocodec.models.mp3 import Mp3Codec
 from audiocodec.models.neural.codec import NeuralCodec
@@ -43,6 +44,12 @@ def build_codecs(args):
         specs.append((
             "Your Neural Codec",
             lambda: NeuralCodec(args.checkpoint, device=device),
+        ))
+
+    if "dpcm" in args.codecs:
+        specs.append((
+            f"DPCM ({args.dpcm_entropy}, target {args.dpcm_bitrate:g} kbps)",
+            lambda: DpcmCodec(args.dpcm_bitrate, args.dpcm_entropy),
         ))
 
     if "mp3" in args.codecs:
@@ -72,8 +79,14 @@ def main():
                         help="Only used by --save-audio.")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
     parser.add_argument("--codecs", nargs="+",
-                        choices=["neural", "mp3", "encodec"],
-                        default=["neural", "mp3", "encodec"])
+                        choices=["dpcm", "neural", "mp3", "encodec"],
+                        default=["dpcm", "neural", "mp3", "encodec"])
+    parser.add_argument("--dpcm-bitrate", type=float,
+                        choices=[16, 32, 64, 128], default=64,
+                        help="Target DPCM bitrate in kbps.")
+    parser.add_argument("--dpcm-entropy", choices=["huffman", "deflate"],
+                        default="huffman",
+                        help="Residual entropy coder for DPCM.")
     parser.add_argument("--mp3-bitrates", nargs="+", type=int,
                         default=[16, 32])
     parser.add_argument("--encodec-bandwidths", nargs="+", type=float,
@@ -89,6 +102,15 @@ def main():
     parser.add_argument("--save-audio", action="store_true",
                         help="Write the decoded WAV for every clip and codec.")
     args = parser.parse_args()
+
+    if (
+        "dpcm" in args.codecs
+        and args.dpcm_bitrate == 16
+        and args.dpcm_entropy == "huffman"
+    ):
+        parser.error(
+            "16 kbps is not offered for Huffman; use --dpcm-entropy deflate."
+        )
 
     input_dir = Path(args.input_dir)
     clips = find_clips(input_dir)

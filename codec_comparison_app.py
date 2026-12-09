@@ -18,6 +18,7 @@ if str(PROJECT_DIR) not in sys.path:
 
 from audiocodec.audio_io import load_audio
 from audiocodec.evaluation.runner import evaluate_codec
+from audiocodec.models.dpcm import DpcmCodec
 from audiocodec.models.encodec import EncodecCodec
 from audiocodec.models.mp3 import Mp3Codec
 from audiocodec.models.neural.codec import NeuralCodec
@@ -28,8 +29,8 @@ EVAL_SR = 16000
 st.set_page_config(page_title="Audio Codec Comparison", layout="wide")
 st.title("Audio Codec Comparison")
 st.caption(
-    "Compare your neural codec, MP3, and Meta EnCodec at 16 kHz mono. "
-    "Metrics are computed after delay alignment."
+    "Compare custom DPCM, your neural codec, MP3, and Meta EnCodec "
+    "at 16 kHz mono. Metrics are computed after delay alignment."
 )
 
 
@@ -45,6 +46,11 @@ def get_mp3_codec(bitrate):
     codec = Mp3Codec(bitrate)
     codec.warmup()
     return codec
+
+
+@st.cache_resource(show_spinner=False)
+def get_dpcm_codec(target_kbps, entropy_coder):
+    return DpcmCodec(target_kbps, entropy_coder)
 
 
 @st.cache_resource(show_spinner=False)
@@ -121,7 +127,8 @@ def plot_rate_distortion(rows):
     plt.close(fig)
 
 
-def selected_codecs(run_own, checkpoint_text, run_mp3, bitrates,
+def selected_codecs(run_own, checkpoint_text, run_dpcm, dpcm_bitrate,
+                    dpcm_entropy, run_mp3, bitrates,
                     run_encodec, bandwidths):
     specs = []
     errors = []
@@ -143,6 +150,17 @@ def selected_codecs(run_own, checkpoint_text, run_mp3, bitrates,
             })
         except OSError as exc:
             errors.append(f"Your codec failed to load: {exc}")
+
+    if run_dpcm:
+        dpcm_target = float(dpcm_bitrate)
+        specs.append({
+            "key": ("dpcm", dpcm_entropy, dpcm_target),
+            "name": (
+                f"DPCM ({dpcm_entropy}, target {dpcm_target:g} kbps)"
+            ),
+            "factory": get_dpcm_codec,
+            "args": (dpcm_target, dpcm_entropy),
+        })
 
     if run_mp3:
         for bitrate in bitrates:
@@ -176,6 +194,32 @@ with st.sidebar:
         "Your codec checkpoint", "checkpoints/best.pt"
     )
     run_own = st.checkbox("Run my .ncodec model", value=True)
+    run_dpcm = st.checkbox("Run custom DPCM", value=True)
+    dpcm_entropy = st.selectbox(
+        "DPCM residual coder", ["huffman", "deflate"],
+        format_func=lambda value: (
+            "Custom Huffman" if value == "huffman" else "DEFLATE (zlib)"
+        ),
+    )
+    dpcm_bitrates = (
+        [16, 32, 64, 128] if dpcm_entropy == "deflate"
+        else [32, 64, 128]
+    )
+    dpcm_bitrate = st.selectbox(
+        "DPCM target bitrate (kbps)",
+        dpcm_bitrates,
+        index=2 if dpcm_entropy == "deflate" else 1,
+    )
+    if dpcm_entropy == "huffman":
+        st.caption(
+            "Huffman measured about 21.3 kbps for a 16 kbps target on current "
+            "clips, so 16 kbps is unavailable for this coder."
+        )
+    else:
+        st.caption(
+            "The 16 kbps target measured about 12.7 kbps actual on current "
+            "clips, but with low SNR; listen to the result."
+        )
     run_mp3 = st.checkbox("Run MP3", value=True)
     mp3_bitrates = st.multiselect(
         "MP3 bitrates",
@@ -190,7 +234,8 @@ with st.sidebar:
     st.caption("STOI / PESQ appear if their optional packages are installed.")
 
 specs, setup_errors = selected_codecs(
-    run_own, checkpoint_text, run_mp3, mp3_bitrates,
+    run_own, checkpoint_text, run_dpcm, dpcm_bitrate, dpcm_entropy,
+    run_mp3, mp3_bitrates,
     run_encodec, encodec_bandwidths,
 )
 
@@ -315,9 +360,9 @@ else:
             st.audio(audio_bytes.getvalue(), format="audio/wav")
 
         st.caption(
-            "MP3 and neural rates use actual payload sizes; EnCodec uses its "
-            "configured nominal bandwidth. The entropy-bound rate is an "
-            "estimate, not the stored neural bitstream rate."
+            "DPCM and MP3 rates use actual payload sizes; EnCodec uses its "
+            "configured nominal bandwidth. Neural bitstream rate is based on "
+            "its stored payload; its entropy-bound rate is an estimate."
         )
     else:
         st.info("Press **Run comparison** to load the audio and start evaluation.")

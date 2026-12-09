@@ -539,7 +539,13 @@ def main():
             "config": cfg
         }
 
-        torch.save(checkpoint, checkpoint_dir / "latest.pt")
+
+        latest_path = checkpoint_dir / "latest.pt"
+        temp_path = checkpoint_dir / "latest.tmp"
+
+        torch.save(checkpoint, temp_path)
+        temp_path.replace(latest_path)
+        # torch.save(checkpoint, checkpoint_dir / "latest.pt")
         print("Saved latest checkpoint.", flush=True)
 
         # In this experiment, an unquantized checkpoint is intentionally valid.
