@@ -7,7 +7,7 @@
   "num_quantizers": 2,
   "codebook_size": 128,
   "commitment_weight": 0.25,
-  "waveform_loss_weight": 30.0,
+  "waveform_loss_weight": 10.0,
   "stft_loss_weight": 1.0,
   "mel_loss_weight": 0,
   "learning_rate": 0.0002,
