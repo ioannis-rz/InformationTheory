@@ -1,4 +1,4 @@
-"""Evaluate DPCM, MP3, EnCodec and the neural codec on a folder of clips.
+"""Evaluate DPCM, MP3, Opus, EnCodec and the neural codec on a folder of clips.
 
 Uses the same Codec classes and evaluate_codec() as the Streamlit app, so
 rates, delay alignment and metrics match it exactly.
@@ -31,6 +31,7 @@ from audiocodec.models.dpcm import DpcmCodec
 from audiocodec.models.encodec import EncodecCodec
 from audiocodec.models.mp3 import Mp3Codec
 from audiocodec.models.neural.codec import NeuralCodec
+from audiocodec.models.opus import OpusCodec
 
 
 def build_codecs(args):
@@ -59,6 +60,13 @@ def build_codecs(args):
                 lambda b=bitrate: Mp3Codec(b),
             ))
 
+    if "opus" in args.codecs:
+        for bitrate in args.opus_bitrates:
+            specs.append((
+                f"Opus ({bitrate}k)",
+                lambda b=bitrate: OpusCodec(b),
+            ))
+
     if "encodec" in args.codecs:
         for bandwidth in args.encodec_bandwidths:
             specs.append((
@@ -79,8 +87,8 @@ def main():
                         help="Only used by --save-audio.")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
     parser.add_argument("--codecs", nargs="+",
-                        choices=["dpcm", "neural", "mp3", "encodec"],
-                        default=["dpcm", "neural", "mp3", "encodec"])
+                        choices=["dpcm", "neural", "mp3", "opus", "encodec"],
+                        default=["dpcm", "neural", "mp3", "opus", "encodec"])
     parser.add_argument("--dpcm-bitrate", type=float,
                         choices=[16, 32, 64, 128], default=64,
                         help="Target DPCM bitrate in kbps.")
@@ -89,6 +97,8 @@ def main():
                         help="Residual entropy coder for DPCM.")
     parser.add_argument("--mp3-bitrates", nargs="+", type=int,
                         default=[16, 32])
+    parser.add_argument("--opus-bitrates", nargs="+", type=int,
+                        default=[16, 24, 32])
     parser.add_argument("--encodec-bandwidths", nargs="+", type=float,
                         default=[1.5, 3.0, 6.0])
     parser.add_argument("--sample-rate", type=int, default=16000,

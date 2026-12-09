@@ -22,6 +22,7 @@ from audiocodec.models.dpcm import DpcmCodec
 from audiocodec.models.encodec import EncodecCodec
 from audiocodec.models.mp3 import Mp3Codec
 from audiocodec.models.neural.codec import NeuralCodec
+from audiocodec.models.opus import OpusCodec
 
 
 EVAL_SR = 16000
@@ -29,7 +30,7 @@ EVAL_SR = 16000
 st.set_page_config(page_title="Audio Codec Comparison", layout="wide")
 st.title("Audio Codec Comparison")
 st.caption(
-    "Compare custom DPCM, your neural codec, MP3, and Meta EnCodec "
+    "Compare custom DPCM, your neural codec, MP3, Opus, and Meta EnCodec "
     "at 16 kHz mono. Metrics are computed after delay alignment."
 )
 
@@ -44,6 +45,13 @@ def get_neural_codec(checkpoint, mtime_ns, size):
 @st.cache_resource(show_spinner=False)
 def get_mp3_codec(bitrate):
     codec = Mp3Codec(bitrate)
+    codec.warmup()
+    return codec
+
+
+@st.cache_resource(show_spinner=False)
+def get_opus_codec(bitrate):
+    codec = OpusCodec(bitrate)
     codec.warmup()
     return codec
 
@@ -129,7 +137,7 @@ def plot_rate_distortion(rows):
 
 def selected_codecs(run_own, checkpoint_text, run_dpcm, dpcm_bitrate,
                     dpcm_entropy, run_mp3, bitrates,
-                    run_encodec, bandwidths):
+                    run_opus, opus_bitrates, run_encodec, bandwidths):
     specs = []
     errors = []
 
@@ -168,6 +176,15 @@ def selected_codecs(run_own, checkpoint_text, run_dpcm, dpcm_bitrate,
                 "key": ("mp3", bitrate),
                 "name": f"MP3 ({bitrate})",
                 "factory": get_mp3_codec,
+                "args": (bitrate,),
+            })
+
+    if run_opus:
+        for bitrate in opus_bitrates:
+            specs.append({
+                "key": ("opus", bitrate),
+                "name": f"Opus ({bitrate})",
+                "factory": get_opus_codec,
                 "args": (bitrate,),
             })
 
@@ -238,18 +255,25 @@ with st.sidebar:
     mp3_bitrates = st.multiselect(
         "MP3 bitrates",
         ["16k", "24k", "32k", "48k", "64k", "96k", "128k", "192k"],
-        default=["32k", "64k", "128k"],
+        default=["32k"],
+    )
+    run_opus = st.checkbox("Run Opus", value=True)
+    opus_bitrates = st.multiselect(
+        "Opus bitrates",
+        ["6k", "12k", "16k", "24k", "32k", "48k", "64k", "96k"],
+        default=["16k"],
     )
     run_encodec = st.checkbox("Run Meta EnCodec", value=True)
     encodec_bandwidths = st.multiselect(
         "EnCodec bandwidths (kbps)", [1.5, 3.0, 6.0, 12.0, 24.0],
-        default=[1.5, 3.0, 6.0],
+        default=[6.0, 12.0],
     )
     st.caption("STOI / PESQ appear if their optional packages are installed.")
 
 specs, setup_errors = selected_codecs(
     run_own, checkpoint_text, run_dpcm, dpcm_bitrate, dpcm_entropy,
     run_mp3, mp3_bitrates,
+    run_opus, opus_bitrates,
     run_encodec, encodec_bandwidths,
 )
 
@@ -379,9 +403,9 @@ else:
             st.audio(audio_bytes.getvalue(), format="audio/wav")
 
         st.caption(
-            "DPCM and MP3 rates use actual payload sizes; EnCodec uses its "
-            "configured nominal bandwidth. Neural bitstream rate is based on "
-            "its stored payload; its entropy-bound rate is an estimate."
+            "DPCM, MP3, and Opus rates use actual payload sizes; EnCodec uses "
+            "its configured nominal bandwidth. Neural bitstream rate is based "
+            "on its stored payload; its entropy-bound rate is an estimate."
         )
     else:
         st.info("Press **Run comparison** to load the audio and start evaluation.")

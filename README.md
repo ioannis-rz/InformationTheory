@@ -83,7 +83,7 @@ CLI rejects a 16 kbps Huffman request.
 - Fixed-width theoretical rate is stages × log2(codebook size) bits per latent frame, plus framing/metadata.
 - Keep test recordings separate from train and validation.
 
-## External codec comparison (MP3 + neural prototype + optional EnCodec)
+## External codec comparison (MP3, Opus, neural prototype + optional EnCodec)
 
 ### Interactive Streamlit app
 
@@ -96,12 +96,14 @@ than audio used to train or select the codec.
 
 Put your **held-out evaluation clips** (not training audio) under `data/compare/`.
 Supported extensions: `.wav`, `.flac`, `.ogg`. The script recursively finds clips,
-converts them to mono, and uses the prototype's sample rate (16 kHz by default)
-for the reference/MP3 comparison. It writes reconstructed WAVs and a CSV table.
+converts them to mono, and evaluates at the prototype's sample rate (16 kHz by
+default). Use `--save-audio` to write reconstructed WAVs; the interactive app
+lets you download its metrics as a CSV.
 
-### MP3 baseline
+### MP3 and Opus baselines
 
-Install FFmpeg for Windows and make sure `ffmpeg.exe` is on PATH. Verify in PowerShell:
+Install FFmpeg for Windows with the `libmp3lame` and `libopus` encoders, and
+make sure `ffmpeg.exe` is on PATH. Verify in PowerShell:
 
 ```powershell
 ffmpeg -version
@@ -112,12 +114,17 @@ ffmpeg -version
 After training the prototype and saving `checkpoints/best.pt`:
 
 ```powershell
-python scripts/compare_codecs.py --input-dir data/compare --codecs mp3 neural --mp3-bitrates 64 96 128
+python scripts/evaluate.py --input-dir data/compare --codecs mp3 opus neural --mp3-bitrates 64 96 128 --opus-bitrates 16 24 32
 ```
 
-Results are saved to `results/comparison/metrics.csv`, with reconstructed files under
-`results/comparison/audio/`. Metrics include SNR, waveform MSE, log-spectral distance,
-encode/decode wall time, and bitrate information.
+MP3 and Opus rates are measured from their encoded files (Opus uses Ogg
+containers); FFmpeg must include the corresponding encoders. Adjust Opus rates
+with `--opus-bitrates` or select them in the interactive app.
+
+The CLI prints per-clip metrics and a summary table. With `--save-audio`,
+reconstructed files are written under `results/comparison/audio/`. Metrics
+include SNR, waveform MSE, log-spectral distance, encode/decode wall time,
+and bitrate information.
 
 ### Optional pretrained EnCodec baseline
 
