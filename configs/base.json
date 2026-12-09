@@ -3,11 +3,13 @@
   "segment_seconds": 1.0,
   "channels": [64, 128, 256, 256],
   "latent_dim": 256,
+  "vq_dim": null,
   "num_quantizers": 2,
   "codebook_size": 128,
   "commitment_weight": 0.25,
-  "waveform_loss_weight": 1.0,
+  "waveform_loss_weight": 30.0,
   "stft_loss_weight": 1.0,
+  "mel_loss_weight": 0,
   "learning_rate": 0.0002,
   "batch_size": 32
 }
