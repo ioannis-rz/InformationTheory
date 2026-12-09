@@ -28,11 +28,68 @@ from audiocodec.models.opus import OpusCodec
 EVAL_SR = 16000
 
 st.set_page_config(page_title="Audio Codec Comparison", layout="wide")
+
+
+def open_comparison():
+    st.session_state["app_page"] = "Compare codecs"
+
+
+def open_overview():
+    st.session_state["app_page"] = "Project overview"
+
+
+if "app_page" not in st.session_state:
+    st.session_state["app_page"] = "Project overview"
+page = st.session_state["app_page"]
+
+if page == "Project overview":
+    st.title("How does audio compression work?")
+    st.markdown(
+        "This project compares several ways to represent audio using fewer "
+        "bits, then measures and plays back what each method reconstructs."
+    )
+
+    st.header("The rate–distortion trade-off")
+    st.markdown(
+        "Compression balances **rate** (the number of bits used per second) "
+        "against **distortion** (how much the reconstructed signal differs "
+        "from the original). Lower rates usually require a less exact "
+        "representation. The goal is not only to reduce the rate, but to "
+        "preserve the parts of the sound that matter."
+    )
+
+    st.header("What the codecs do")
+    st.markdown(
+        "- **DPCM** predicts each sample from previous reconstructed samples "
+        "and quantizes the prediction errors, exploiting temporal redundancy.\n"
+        "- **MP3 and Opus** use perceptual audio coding to spend bits on "
+        "information that is more important to human hearing.\n"
+        "- **Meta EnCodec and the custom neural model** encode audio as "
+        "quantized learned representations. EnCodec is pretrained; the "
+        "project's model is a research prototype."
+    )
+
+    st.header("How to read the comparison")
+    st.markdown(
+        "The rate–distortion plot compares bitrate with **SNR** (higher is "
+        "better) and **LSD** (lower is better); **STOI**, when available, "
+        "estimates speech intelligibility. DPCM, MP3, and Opus rates use "
+        "encoded payload sizes, while EnCodec reports its configured nominal "
+        "bandwidth. Metrics are useful summaries, but listening to the "
+        "reconstructions is important because no single score fully captures "
+        "perceived audio quality."
+    )
+    st.button(
+        "Start comparing", type="primary", on_click=open_comparison
+    )
+    st.stop()
+
 st.title("Audio Codec Comparison")
 st.caption(
     "Compare custom DPCM, your neural codec, MP3, Opus, and Meta EnCodec "
     "at 16 kHz mono. Metrics are computed after delay alignment."
 )
+st.button("Back to project overview", on_click=open_overview)
 
 
 @st.cache_resource(show_spinner=False)
