@@ -53,6 +53,15 @@ def split_by_speaker(paths, validation_ratio=0.1, seed=42):
     return train_paths, val_paths, train_speakers, val_speakers
 
 
+def resolve_dataset_root(root):
+    """Same dataset-root logic as train.py."""
+    if (root / "LibriSpeech" / "dev-clean").exists():
+        return root / "LibriSpeech" / "dev-clean"
+    if (root / "dev-clean").exists():
+        return root / "dev-clean"
+    return root
+
+
 def main():
     device = torch.device(
         "cuda" if torch.cuda.is_available() else "cpu"
@@ -61,7 +70,7 @@ def main():
     with open(PROJECT_ROOT / "configs" / "base.json", "r") as f:
         config = json.load(f)
 
-    dataset_root = PROJECT_ROOT / "data" 
+    dataset_root = resolve_dataset_root(PROJECT_ROOT / "data" / "training") 
 
     if not dataset_root.exists():
         raise FileNotFoundError(
@@ -80,12 +89,13 @@ def main():
         channels=tuple(config["channels"]),
         latent_dim=config["latent_dim"],
         num_quantizers=config["num_quantizers"],
-        codebook_size=config["codebook_size"]
+        codebook_size=config["codebook_size"],
+        vq_dim=checkpoint.get("config", config).get("vq_dim")
     ).to(device)
 
     model.load_state_dict(
         checkpoint["model_state_dict"],
-        strict=False
+        strict=True
     )    
     model.eval()
 
@@ -100,7 +110,8 @@ def main():
         sample_rate=config["sample_rate"],
         segment_seconds=config["segment_seconds"],
         paths=val_paths,
-        random_crop=False
+        random_crop=False,
+        eval_crops=4
     )
 
     val_loader = DataLoader(
@@ -141,7 +152,7 @@ def main():
         for batch in val_loader:
             batch = batch.to(device, non_blocking=True)
 
-            z = model.encoder(batch)
+            z = model.encode_latent(batch)
 
             q, indices, cb_loss, commitment_loss = (
                 model.quantizer(z)

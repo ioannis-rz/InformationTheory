@@ -38,6 +38,7 @@ def load_neural_model(checkpoint, device):
         cfg["latent_dim"],
         cfg["num_quantizers"],
         cfg["codebook_size"],
+        vq_dim=cfg.get("vq_dim"),
     ).to(device)
 
     model.load_state_dict(state["model_state_dict"])
@@ -91,7 +92,7 @@ class NeuralCodec(Codec):
 
         with torch.inference_mode():
             idx = model.encode_indices(torch.zeros(1, 1, chunk, device=device))
-            model.decoder(model.quantizer.decode_indices(idx))
+            model.decode_latent(model.quantizer.decode_indices(idx))
 
     def encode(self, audio, sample_rate):
         audio = check_audio(audio)
@@ -158,7 +159,7 @@ class NeuralCodec(Codec):
                 ).long().to(device)
 
                 z = model.quantizer.decode_indices(idx)
-                outs.append(model.decoder(z)[:, 0, :].cpu().numpy())
+                outs.append(model.decode_latent(z)[:, 0, :].cpu().numpy())
 
         audio = np.concatenate(outs, axis=0).reshape(-1)[:stream.num_samples]
 

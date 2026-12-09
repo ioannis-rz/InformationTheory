@@ -53,7 +53,9 @@ def reconstruct_unquantized(model, cfg, device, audio):
 
     for start in range(0, len(x), chunk):
         segment = x[start:start + chunk][None, None].to(device)
-        outs.append(model.decoder(model.encoder(segment))[0, 0].cpu().numpy())
+        outs.append(
+            model.decode_latent(model.encode_latent(segment))[0, 0].cpu().numpy()
+        )
 
     return np.concatenate(outs)[:n]
 

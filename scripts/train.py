@@ -82,7 +82,7 @@ def initialize_codebooks(model, train_loader, device):
         for batch_idx, batch in enumerate(train_loader):
             batch = batch.to(device, non_blocking=True)
 
-            latents = model.encoder(batch)
+            latents = model.encode_latent(batch)
             latent_batches.append(latents)
 
             if batch_idx + 1 >= initialization_batches:
@@ -162,9 +162,26 @@ def main():
         help="Keep quantization off for the entire run; save best.pt for the unquantized model."
     )
 
+    parser.add_argument(
+        "--tag",
+        default=None,
+        help="Suffix for checkpoint files: best_<tag>.pt, latest_<tag>.pt. "
+             "Defaults to 'unquantized' with --disable-quantizer."
+    )
+
+    parser.add_argument(
+        "--val-crops",
+        type=int,
+        default=4,
+        help="Evenly spaced validation crops per file (not just the first segment)."
+    )
+
     parser.add_argument("--progress-every", type=int, default=25)
 
     args = parser.parse_args()
+
+    tag = args.tag or ("unquantized" if args.disable_quantizer else "")
+    suffix = f"_{tag}" if tag else ""
 
     config_path = PROJECT_ROOT / "configs" / "base.json"
 
@@ -269,7 +286,8 @@ def main():
         sample_rate=sample_rate,
         segment_seconds=segment_seconds,
         paths=val_paths,
-        random_crop=False
+        random_crop=False,
+        eval_crops=args.val_crops
     )
 
     # Audio is cached in RAM, so worker processes are not needed
@@ -315,7 +333,8 @@ def main():
         channels=tuple(cfg["channels"]),
         latent_dim=cfg["latent_dim"],
         num_quantizers=cfg["num_quantizers"],
-        codebook_size=cfg["codebook_size"]
+        codebook_size=cfg["codebook_size"],
+        vq_dim=cfg.get("vq_dim")
     ).to(device)
 
     optimizer = torch.optim.Adam(
@@ -325,6 +344,18 @@ def main():
 
     checkpoint_dir = PROJECT_ROOT / "checkpoints"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+    # Remember which speakers/files were held out, for export_heldout.py.
+    with open(checkpoint_dir / f"split{suffix}.json", "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "dataset_root": str(dataset_root),
+                "val_speakers": sorted(val_speakers),
+                "val_paths": [str(p) for p in val_paths],
+            },
+            f,
+            indent=2
+        )
 
     best_val_loss = float("inf")
     total_start = time.perf_counter()
@@ -346,7 +377,8 @@ def main():
             "spectral_convergence": torch.zeros((), device=device),
             "log_magnitude": torch.zeros((), device=device),
             "codebook": torch.zeros((), device=device),
-            "commitment": torch.zeros((), device=device)
+            "commitment": torch.zeros((), device=device),
+            "mel": torch.zeros((), device=device)
         }
 
         # -------------------------
@@ -388,7 +420,9 @@ def main():
                 commitment_loss,
                 waveform_weight=cfg["waveform_loss_weight"],
                 stft_weight=cfg["stft_loss_weight"],
-                commitment_weight=cfg["commitment_weight"]
+                commitment_weight=cfg["commitment_weight"],
+                mel_weight=cfg.get("mel_loss_weight", 0.0),
+                sample_rate=sample_rate
             )
 
             for name, value in loss_parts.items():
@@ -402,7 +436,8 @@ def main():
                     f"Wave: {loss_parts['waveform'].item():.4f} | "
                     f"SC: {loss_parts['spectral_convergence'].item():.4f} | "
                     f"LogMag: {loss_parts['log_magnitude'].item():.4f} | "
-                    f"Commitment: {loss_parts['commitment'].item():.4f}",
+                    f"Commitment: {loss_parts['commitment'].item():.4f} | "
+                    f"Mel: {loss_parts['mel'].item():.4f}",
                     flush=True
                 )
 
@@ -478,7 +513,9 @@ def main():
                     commitment_loss,
                     waveform_weight=cfg["waveform_loss_weight"],
                     stft_weight=cfg["stft_loss_weight"],
-                    commitment_weight=cfg["commitment_weight"]
+                    commitment_weight=cfg["commitment_weight"],
+                    mel_weight=cfg.get("mel_loss_weight", 0.0),
+                    sample_rate=sample_rate
                 )
 
                 val_loss_sum.add_(loss.detach())
@@ -540,8 +577,8 @@ def main():
         }
 
 
-        latest_path = checkpoint_dir / "latest.pt"
-        temp_path = checkpoint_dir / "latest.tmp"
+        latest_path = checkpoint_dir / f"latest{suffix}.pt"
+        temp_path = checkpoint_dir / f"latest{suffix}.tmp"
 
         torch.save(checkpoint, temp_path)
         temp_path.replace(latest_path)
@@ -553,7 +590,7 @@ def main():
         if checkpoint_is_valid and avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
 
-            torch.save(checkpoint, checkpoint_dir / "best.pt")
+            torch.save(checkpoint, checkpoint_dir / f"best{suffix}.pt")
             print("Saved new best checkpoint.", flush=True)
 
     print("\nTraining complete.", flush=True)

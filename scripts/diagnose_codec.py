@@ -143,6 +143,12 @@ def main():
         default="diagnostics"
     )
 
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Use the whole utterance instead of a --seconds crop from the middle."
+    )
+
     args = parser.parse_args()
 
     device = torch.device(
@@ -166,6 +172,7 @@ def main():
         latent_dim=cfg.get("latent_dim", 256),
         num_quantizers=cfg.get("num_quantizers", 2),
         codebook_size=cfg.get("codebook_size", 128),
+        vq_dim=cfg.get("vq_dim"),
     ).to(device)
 
     model.load_state_dict(checkpoint["model_state_dict"])
@@ -191,25 +198,32 @@ def main():
                 args.sample_rate
             ).float()
 
-            if audio.numel() < length:
+            if args.full:
+                factor = 2 ** len(cfg.get("channels", (64, 128, 256, 256)))
+                target = audio.numel() + (-audio.numel()) % factor
+            else:
+                target = length
+
+            if audio.numel() < target:
                 audio = torch.nn.functional.pad(
                     audio,
-                    (0, length - audio.numel())
+                    (0, target - audio.numel())
                 )
-            else:
-                audio = audio[:length]
+            elif audio.numel() > target:
+                start = (audio.numel() - target) // 2
+                audio = audio[start:start + target]
 
             x = audio.unsqueeze(0).unsqueeze(0).to(device)
 
-            z = model.encoder(x)
+            z = model.encode_latent(x)
 
-            direct = model.decoder(z)[..., :x.shape[-1]]
+            direct = model.decode_latent(z)[..., :x.shape[-1]]
 
             q, indices, cb_loss, commitment_loss = (
                 model.quantizer(z)
             )
 
-            quantized = model.decoder(q)[..., :x.shape[-1]]
+            quantized = model.decode_latent(q)[..., :x.shape[-1]]
 
             print(f"\n--- {path.name} ---")
 
