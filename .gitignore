@@ -4,5 +4,5 @@ diagnostics/
 __pycache__/
 output/
 checkpoints - Copy/
-checkpoints/
+
 checkpoints2/
